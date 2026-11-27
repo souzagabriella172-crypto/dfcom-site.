@@ -89,7 +89,10 @@
     entrar(codigo, matricula, null);
   });
 
+  var entrando = false;
   function entrar(codigo, matricula, sessaoSalva) {
+    if (entrando) return;                 // ignora clique duplo / recarga enquanto a 1ª chamada responde
+    entrando = true;
     aviso(avisoEntrada, '');
     var botao = $('botao-entrar');
     botao.disabled = true; botao.textContent = 'Verificando…';
@@ -98,6 +101,13 @@
         if (sessaoSalva && /já enviou/i.test(r.erro || '')) { apagarSessao(); mostrarFim({ mensagem: 'Suas respostas desta prova já haviam sido enviadas.' }); return; }
         apagarSessao();
         aviso(avisoEntrada, r.erro || 'Não foi possível entrar na prova.');
+        return;
+      }
+      // resposta sem os dados da prova (serviço desatualizado ou falha no meio do caminho):
+      // melhor avisar do que montar uma tela vazia
+      if (!r.prova || !(Number(r.questoes) > 0) || typeof r.restante_s !== 'number') {
+        apagarSessao();
+        aviso(avisoEntrada, 'O serviço respondeu sem os dados da prova. Tente entrar de novo; se persistir, avise o professor.');
         return;
       }
       estado = novaSessao_(codigo, matricula, r);
@@ -116,6 +126,7 @@
     }).catch(function (x) {
       aviso(avisoEntrada, x.message);
     }).then(function () {
+      entrando = false;
       botao.disabled = false; botao.textContent = 'Entrar na prova';
     });
   }
@@ -401,6 +412,11 @@
     if (param) $('codigo').value = param.toUpperCase();
 
     var salva = lerSessao();
+    // só retoma uma sessão completa; qualquer coisa estranha (aba antiga, versão anterior
+    // da página) é descartada e o aluno entra de novo normalmente
+    if (salva && !(salva.prova && salva.nome && Number(salva.questoes) > 0 && Array.isArray(salva.respostas))) {
+      apagarSessao(); salva = null;
+    }
     if (salva && salva.codigo && salva.matricula && !salva.enviado) {
       $('codigo').value = salva.codigo;
       $('matricula').value = salva.matricula;
