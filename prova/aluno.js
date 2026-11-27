@@ -18,7 +18,7 @@
   var CHAVE_SESSAO = 'provas_dfcom_sessao';
 
   var $ = function (id) { return document.getElementById(id); };
-  var telaEntrada = $('tela-entrada'), telaProva = $('tela-prova'), telaFim = $('tela-fim');
+  var telaEntrada = $('tela-entrada'), telaAviso = $('tela-aviso'), telaProva = $('tela-prova'), telaFim = $('tela-fim');
   var avisoEntrada = $('aviso-entrada'), avisoProva = $('aviso-prova');
 
   var estado = null;        // sessão atual (ver novaSessao_)
@@ -28,7 +28,7 @@
   /* ---------------- utilidades de tela ---------------- */
 
   function mostrarTela(qual) {
-    [telaEntrada, telaProva, telaFim].forEach(function (t) { t.classList.add('escondido'); });
+    [telaEntrada, telaAviso, telaProva, telaFim].forEach(function (t) { t.classList.add('escondido'); });
     qual.classList.remove('escondido');
     window.scrollTo(0, 0);
   }
@@ -55,11 +55,19 @@
       prova: dados.prova, nome: dados.nome,
       questoes: dados.questoes, alternativas: dados.alternativas,
       itens: Array.isArray(dados.itens) ? dados.itens : [],   // enunciados (vazio = cartão-resposta)
+      // ordem própria deste aluno (vem do servidor quando a prova é embaralhada);
+      // sem embaralhar, é a ordem natural 0,1,2…
+      ordem: Array.isArray(dados.ordem) ? dados.ordem : identidade(dados.questoes),
+      altOrdem: Array.isArray(dados.altOrdem) ? dados.altOrdem : null,
+      umaPorVez: !!dados.umaPorVez,
+      atual: 0,                     // questão exibida no modo "uma por vez"
       fim: Date.now() + dados.restante_s * 1000,
-      respostas: new Array(dados.questoes).fill(''),
+      respostas: new Array(dados.questoes).fill(''),   // sempre na ORDEM ORIGINAL, com a LETRA ORIGINAL
       saidas: 0, tempoFora: 0, foraDesde: null
     };
   }
+
+  function identidade(n) { var p = []; for (var i = 0; i < n; i++) p.push(i); return p; }
 
   function salvarSessao() {
     try { sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(estado)); } catch (x) { /* sem storage: segue sem salvar */ }
@@ -94,20 +102,38 @@
       }
       estado = novaSessao_(codigo, matricula, r);
       // recarregou a página no meio da prova: recupera o que já estava marcado
-      if (sessaoSalva && sessaoSalva.prova === r.prova && Array.isArray(sessaoSalva.respostas)) {
+      var retomando = sessaoSalva && sessaoSalva.prova === r.prova && Array.isArray(sessaoSalva.respostas);
+      if (retomando) {
         estado.respostas = sessaoSalva.respostas.slice(0, r.questoes);
         while (estado.respostas.length < r.questoes) estado.respostas.push('');
         estado.saidas = sessaoSalva.saidas || 0;
         estado.tempoFora = sessaoSalva.tempoFora || 0;
+        estado.atual = Math.min(Number(sessaoSalva.atual) || 0, r.questoes - 1);
       }
       salvarSessao();
-      iniciarProva();
+      // primeira entrada: tela de orientações antes da prova; retomada: vai direto
+      if (retomando) iniciarProva(); else mostrarAviso();
     }).catch(function (x) {
       aviso(avisoEntrada, x.message);
     }).then(function () {
       botao.disabled = false; botao.textContent = 'Entrar na prova';
     });
   }
+
+  /* ---------------- etapa 1b: orientações antes de começar ---------------- */
+
+  function mostrarAviso() {
+    $('aviso-nome').textContent = estado.nome;
+    $('aviso-prova').textContent = estado.prova;
+    $('aviso-questoes').textContent = estado.questoes;
+    $('ciente').checked = false;
+    $('botao-comecar').disabled = true;
+    mostrarTela(telaAviso);
+    // o tempo da prova conta desde que o professor a abriu, então o relógio já aparece aqui
+    iniciarRelogio($('aviso-relogio'));
+  }
+  $('ciente').addEventListener('change', function () { $('botao-comecar').disabled = !this.checked; });
+  $('botao-comecar').addEventListener('click', function () { if ($('ciente').checked) iniciarProva(); });
 
   /* ---------------- etapa 2: prova ---------------- */
 
@@ -120,26 +146,34 @@
     atualizarContagem();
     mostrarTela(telaProva);
     if (estado.saidas > 0) avisarSaidas();
-    iniciarRelogio();
+    iniciarRelogio($('relogio'));
     ligarMonitorDeSaida();
   }
 
+  /* Monta as questões na ORDEM DO ALUNO (estado.ordem). Cada questão exibida na
+     posição k corresponde à questão original estado.ordem[k]; cada letra exibida j
+     corresponde à alternativa original estado.altOrdem[orig][j]. As respostas são
+     sempre guardadas e enviadas na ordem original, com a letra original — assim a
+     planilha e o painel do professor não mudam em nada. */
   function montarQuestoes() {
     var cont = $('questoes');
     cont.innerHTML = '';
-    // enunciados cadastrados na aba Questoes, indexados pelo número da questão
     var porNumero = {};
     estado.itens.forEach(function (it) { porNumero[it.n] = it; });
-    var comEnunciado = estado.itens.length > 0;
-    cont.classList.toggle('com-enunciado', comEnunciado);
+    cont.classList.toggle('com-enunciado', estado.itens.length > 0);
+    cont.classList.toggle('uma-por-vez', estado.umaPorVez);
 
-    for (var i = 0; i < estado.questoes; i++) {
+    for (var k = 0; k < estado.questoes; k++) {
+      var i = estado.ordem[k];                       // índice original
       var item = porNumero[i + 1] || null;
+      var mapaAlt = (estado.altOrdem && estado.altOrdem[i]) || identidade(estado.alternativas);
+
       var q = document.createElement('div');
       q.className = 'questao';
+      q.dataset.pos = k;
       var cab = document.createElement('div');
       cab.className = 'num';
-      cab.innerHTML = '<span>Questão ' + (i + 1) + '</span>';
+      cab.innerHTML = '<span>Questão ' + (k + 1) + '</span>';
       var limpar = document.createElement('button');
       limpar.type = 'button'; limpar.textContent = 'limpar'; limpar.title = 'Deixar em branco';
       limpar.dataset.q = i;
@@ -150,35 +184,70 @@
       // enunciado (texto vem da planilha: usa textContent, nunca innerHTML)
       if (item && item.enunciado) {
         var en = document.createElement('div');
-        en.className = 'enunciado';
+        en.className = 'enunciado protegido';
         en.textContent = item.enunciado;
         q.appendChild(en);
       }
 
       var alts = document.createElement('div');
       var textoAlts = item && item.alternativas.some(function (t) { return t; });
-      alts.className = 'alternativas' + (textoAlts ? ' texto' : '');
-      for (var a = 0; a < estado.alternativas; a++) {
-        var letra = LETRAS.charAt(a), id = 'q' + i + letra;
+      alts.className = 'alternativas' + (textoAlts ? ' texto protegido' : '');
+      for (var j = 0; j < estado.alternativas; j++) {
+        var a = mapaAlt[j];                          // índice original da alternativa
+        var letraExibida = LETRAS.charAt(j), letraOriginal = LETRAS.charAt(a);
+        var id = 'q' + i + letraOriginal;
         var inp = document.createElement('input');
-        inp.type = 'radio'; inp.name = 'q' + i; inp.id = id; inp.value = letra;
-        inp.checked = estado.respostas[i] === letra;
+        inp.type = 'radio'; inp.name = 'q' + i; inp.id = id; inp.value = letraOriginal;
+        inp.checked = estado.respostas[i] === letraOriginal;
         inp.dataset.q = i;
         inp.addEventListener('change', function () { marcar(Number(this.dataset.q), this.value); });
         var lab = document.createElement('label');
         lab.htmlFor = id;
         if (textoAlts) {
-          var sl = document.createElement('span'); sl.className = 'letra'; sl.textContent = letra;
+          var sl = document.createElement('span'); sl.className = 'letra'; sl.textContent = letraExibida;
           var st = document.createElement('span'); st.className = 'txt'; st.textContent = item.alternativas[a] || '';
           lab.appendChild(sl); lab.appendChild(st);
         } else {
-          lab.textContent = letra;
+          lab.textContent = letraExibida;
         }
         alts.appendChild(inp); alts.appendChild(lab);
       }
       q.appendChild(alts);
       cont.appendChild(q);
     }
+    bloquearCopia(cont);
+    if (estado.umaPorVez) mostrarQuestao(estado.atual); else $('navegacao').classList.add('escondido');
+  }
+
+  /* ---------------- modo "uma questão por vez" ---------------- */
+
+  function mostrarQuestao(k) {
+    k = Math.max(0, Math.min(estado.questoes - 1, k));
+    estado.atual = k;
+    salvarSessao();
+    var cards = document.querySelectorAll('#questoes .questao');
+    for (var n = 0; n < cards.length; n++) cards[n].classList.toggle('escondido', n !== k);
+    $('navegacao').classList.remove('escondido');
+    $('nav-pos').textContent = (k + 1) + ' de ' + estado.questoes;
+    $('botao-anterior').disabled = k === 0;
+    $('botao-proxima').disabled = k === estado.questoes - 1;
+    window.scrollTo(0, 0);
+  }
+  $('botao-anterior').addEventListener('click', function () { mostrarQuestao(estado.atual - 1); });
+  $('botao-proxima').addEventListener('click', function () { mostrarQuestao(estado.atual + 1); });
+
+  /* ---------------- bloqueio de cópia do enunciado ----------------
+     Dificulta copiar o texto para mandar a alguém (não impede foto da tela;
+     para isso serve o registro de saídas e a ordem embaralhada). */
+  function bloquearCopia(el) {
+    ['copy', 'cut', 'contextmenu', 'dragstart'].forEach(function (ev) {
+      el.addEventListener(ev, function (e) {
+        if (e.target.closest && e.target.closest('.protegido')) e.preventDefault();
+      });
+    });
+    el.addEventListener('selectstart', function (e) {
+      if (e.target.closest && e.target.closest('.protegido')) e.preventDefault();
+    });
   }
 
   function marcar(i, letra) {
@@ -196,8 +265,7 @@
     $('respondidas').textContent = n;
   }
 
-  function iniciarRelogio() {
-    var el = $('relogio');
+  function iniciarRelogio(el) {
     function tique() {
       var restante = (estado.fim - Date.now()) / 1000;
       el.textContent = fmtTempo(restante);

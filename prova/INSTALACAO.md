@@ -34,7 +34,7 @@ criadas pela função `prepararPlanilha()` (passo 2) — não é preciso criar �
 | Aba | Colunas | Quem preenche |
 |---|---|---|
 | `Alunos` | Matrícula · Nome | professor, antes da prova |
-| `Provas` | Prova · Código · Questões · Alternativas · Gabarito · Duração (min) · Mostrar nota · Início · Fim | professor (Início e Fim são preenchidos pelo painel) |
+| `Provas` | Prova · Código · Questões · Alternativas · Gabarito · Duração (min) · Mostrar nota · Início · Fim · Embaralhar · Uma por vez | professor (Início e Fim são preenchidos pelo painel) |
 | `Respostas` | Data/hora · Prova · Matrícula · Nome · Respostas · Acertos · Nota · Saídas da página · Tempo fora (s) | sistema |
 | `Eventos` | Data/hora · Prova · Matrícula · Evento · Detalhe | sistema |
 | `Questoes` | Prova · Nº · Enunciado · A · B · … · J | professor (opcional, ver abaixo) |
@@ -50,6 +50,20 @@ Como cadastrar uma prova na aba `Provas`:
 - **Duração (min)**: tempo a partir de "Abrir". **Mostrar nota**: `Sim` para o aluno
   ver a nota logo após enviar; qualquer outra coisa esconde.
 - **Início / Fim**: deixe em branco. O botão **Abrir** do painel grava Início; **Encerrar** grava Fim.
+- **Embaralhar** (`Sim`/`Não`): cada aluno recebe as questões **e as alternativas** em ordem
+  própria, sempre a mesma para a mesma matrícula (recarregar a página não muda nada).
+  Só tem efeito em provas com enunciados na aba `Questoes` — no cartão-resposta a
+  numeração precisa bater com o quadro, então a opção é ignorada (o painel avisa).
+  Alternativas sem texto (só letras) não são embaralhadas. Na planilha e no painel as
+  respostas aparecem sempre na ordem original do gabarito; o professor não precisa
+  desembaralhar nada.
+- **Uma por vez** (`Sim`/`Não`): a página mostra uma questão de cada vez, com botões
+  Anterior/Próxima. Combinado com Embaralhar, o vizinho não sabe em que questão o
+  outro está.
+
+Se a planilha é anterior a estas colunas, rode `prepararPlanilha()` no Apps Script:
+ela acrescenta os cabeçalhos que faltam sem mexer nas linhas existentes. Células em
+branco valem `Não`.
 
 A nota é `acertos / questões × 10`, com uma casa decimal.
 
@@ -144,9 +158,23 @@ prova de teste com uma matrícula que esteja na aba `Alunos`.
 1. Preencha `Alunos` (as matrículas são comparadas só pelos dígitos; pontos e traços são ignorados) e cadastre a prova em `Provas`.
 2. No painel, clique na prova e em **Abrir prova**. O cronômetro começa naquele instante.
 3. Passe aos alunos o código ou o link que o painel mostra (`…/prova/?codigo=ABC123`).
-4. O aluno entra com código + matrícula, responde e envia. Se o tempo acabar, a página envia sozinha o que estiver marcado. O backend ainda aceita envios até 60 s depois do fim (rede lenta).
+4. O aluno entra com código + matrícula. Antes da prova aparece uma **tela de orientações**
+   (celular no silencioso, saídas registradas, tempo já correndo) que ele precisa marcar
+   como lida para começar. Depois responde e envia. Se o tempo acabar, a página envia
+   sozinha o que estiver marcado. O backend ainda aceita envios até 60 s depois do fim (rede lenta).
 5. O painel atualiza sozinho (intervalo em `config.js`): quem enviou, hora, respostas, acertos, nota, quantas vezes saiu da página e tempo fora. **Baixar CSV** exporta a tabela.
 6. **Encerrar prova** termina antes do tempo. **Reabrir** reinicia o cronômetro para quem ainda não enviou; quem já enviou continua bloqueado (uma resposta por matrícula por prova).
+
+Medidas contra cola disponíveis: ordem embaralhada por aluno e uma questão por vez
+(colunas da aba `Provas`), tela de orientações, registro de saídas da página, e o
+enunciado/alternativas **não podem ser selecionados nem copiados** (menu de contexto e
+Ctrl+C bloqueados nesse trecho). Nada disso impede uma foto da tela — para isso servem a
+ordem própria de cada aluno e o acompanhamento em sala.
+
+O que **não** é possível: uma página de internet não enxerga as notificações do
+celular (o sistema operacional bloqueia isso para qualquer site). O que é detectado é
+o aluno **sair da página** — tocar na notificação, trocar de aplicativo, atender uma
+ligação —, e isso já é registrado.
 
 Sobre o registro de saídas: a página do aluno conta como "saída" trocar de aba,
 minimizar, ir para outro aplicativo ou **recarregar a página**, e mede o tempo
@@ -162,6 +190,8 @@ para o professor, não uma prova de consulta.
   sem janela (27 verificações do backend, 31 das páginas). Apps Script publicado
   na conta do laboratório; `/exec` respondendo `{"ok":true, …}`; página de provas
   no ar no Netlify.
+- **27/11/2026** – embaralhamento por aluno, uma questão por vez, tela de orientações e
+  bloqueio de cópia do enunciado (11 verificações de backend e 33 de páginas no simulador).
 - **28/10/2026** – confirmado na planilha real: envios chegam à aba `Respostas`
   com nota, acertos e hora; saídas chegam à aba `Eventos`. Corrigido o painel
   (matrículas com zero à esquerda) e adicionada a aba `Questoes`. Painel

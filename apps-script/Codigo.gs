@@ -16,18 +16,25 @@
  *   Provas     – Prova | Código | Questões | Alternativas | Gabarito | Duração (min) | Mostrar nota | Início | Fim
  *   Respostas  – Data/hora | Prova | Matrícula | Nome | Respostas | Acertos | Nota | Saídas da página | Tempo fora (s)
  *   Eventos    – Data/hora | Prova | Matrícula | Evento | Detalhe
+ *   Questoes   – Prova | Nº | Enunciado | A | B | … | J   (opcional, ver CAB)
  */
 
 // >>> Cole aqui o ID da planilha "Provas Rápidas — DFCom":
 // é o trecho da URL entre /d/ e /edit, ex.: https://docs.google.com/spreadsheets/d/ESTE_TRECHO/edit
 var ID_PLANILHA = 'COLE_O_ID_AQUI';
 
-var ABA_ALUNOS = 'Alunos', ABA_PROVAS = 'Provas', ABA_RESP = 'Respostas', ABA_EVT = 'Eventos';
+var ABA_ALUNOS = 'Alunos', ABA_PROVAS = 'Provas', ABA_RESP = 'Respostas', ABA_EVT = 'Eventos', ABA_QUEST = 'Questoes';
 var CAB = {
   Alunos: ['Matrícula', 'Nome'],
-  Provas: ['Prova', 'Código', 'Questões', 'Alternativas', 'Gabarito', 'Duração (min)', 'Mostrar nota', 'Início', 'Fim'],
+  // Embaralhar: Sim = cada aluno recebe as questões (e alternativas) em ordem própria;
+  //             só tem efeito em provas com enunciados na aba Questoes.
+  // Uma por vez: Sim = a página mostra uma questão de cada vez, com Anterior/Próxima.
+  Provas: ['Prova', 'Código', 'Questões', 'Alternativas', 'Gabarito', 'Duração (min)', 'Mostrar nota', 'Início', 'Fim', 'Embaralhar', 'Uma por vez'],
   Respostas: ['Data/hora', 'Prova', 'Matrícula', 'Nome', 'Respostas', 'Acertos', 'Nota', 'Saídas da página', 'Tempo fora (s)'],
-  Eventos: ['Data/hora', 'Prova', 'Matrícula', 'Evento', 'Detalhe']
+  Eventos: ['Data/hora', 'Prova', 'Matrícula', 'Evento', 'Detalhe'],
+  // Opcional: enunciados e alternativas exibidos na página do aluno. Se uma prova
+  // não tiver linhas aqui, a página funciona como cartão-resposta (só as letras).
+  Questoes: ['Prova', 'Nº', 'Enunciado', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']
 };
 var TOLERANCIA_S = 60;   // envios aceitos até 1 min depois do fim (rede lenta)
 var LETRAS = 'ABCDEFGHIJ';
@@ -70,6 +77,14 @@ function prepararPlanilha() {
       sh.appendRow(CAB[nome]);
       sh.getRange(1, 1, 1, CAB[nome].length).setFontWeight('bold');
       sh.setFrozenRows(1);
+    } else {
+      // aba já existe: completa cabeçalhos que faltam (colunas novas em versões posteriores)
+      var atual = sh.getRange(1, 1, 1, CAB[nome].length).getValues()[0];
+      for (var c = 0; c < CAB[nome].length; c++) {
+        if (!String(atual[c] == null ? '' : atual[c]).trim()) {
+          sh.getRange(1, c + 1).setValue(CAB[nome][c]).setFontWeight('bold');
+        }
+      }
     }
   });
   ss.getSheetByName(ABA_ALUNOS).getRange('A:A').setNumberFormat('@');
@@ -78,7 +93,7 @@ function prepararPlanilha() {
   var p = ss.getSheetByName(ABA_PROVAS);
   p.getRange('B:B').setNumberFormat('@');
   p.getRange('E:E').setNumberFormat('@');
-  if (p.getLastRow() === 1) p.appendRow(['TESTE', 'ABC123', 5, 5, 'ABCDE', 5, 'Sim', '', '']);
+  if (p.getLastRow() === 1) p.appendRow(['TESTE', 'ABC123', 5, 5, 'ABCDE', 5, 'Sim', '', '', 'Não', 'Não']);
   Logger.log('Planilha preparada.');
 }
 
@@ -144,11 +159,71 @@ function entrar_(req) {
   var aluno = alunoPorMatricula_(req.matricula);
   if (!aluno) return { ok: false, erro: 'Matrícula não encontrada nesta turma.' };
   if (jaEnviou_(prova.id, aluno.matricula)) return { ok: false, erro: 'Você já enviou esta prova.' };
-  return {
+  var itens = lerQuestoes_(prova.id, prova.questoes, prova.alternativas);   // [] = cartão-resposta
+  var r = {
     ok: true, prova: prova.id, nome: aluno.nome,
     questoes: prova.questoes, alternativas: prova.alternativas,
-    restante_s: st.restante_s
+    restante_s: st.restante_s,
+    itens: itens,
+    umaPorVez: prova.umaPorVez
   };
+  // Ordem própria do aluno: só quando a prova tem enunciados na tela (no modo
+  // cartão-resposta a numeração precisa bater com o quadro/folha do professor).
+  if (prova.embaralhar && itens.length > 0) {
+    var sorteio = embaralharPara_(prova.id, aluno.matricula, prova.questoes, prova.alternativas, itens);
+    r.ordem = sorteio.ordem;         // ordem[k] = índice original (0-based) da k-ésima questão exibida
+    r.altOrdem = sorteio.altOrdem;   // altOrdem[orig][j] = índice original da j-ésima alternativa exibida
+  }
+  return r;
+}
+
+/* ---------------- embaralhamento por aluno ----------------
+   Determinístico: a mesma prova + matrícula produz sempre a mesma ordem (recarregar
+   a página não muda nada), e matrículas diferentes produzem ordens diferentes.
+   O gabarito não participa: o navegador devolve as respostas já na ordem original. */
+
+function embaralharPara_(provaId, matricula, nQuestoes, nAlternativas, itens) {
+  var rnd = geradorAleatorio_(provaId + '|' + matricula);
+  var ordem = permutacao_(nQuestoes, rnd);
+  var comTexto = {};
+  itens.forEach(function (it) {
+    if (it.alternativas && it.alternativas.some(function (t) { return t; })) comTexto[it.n - 1] = true;
+  });
+  var altOrdem = [];
+  for (var i = 0; i < nQuestoes; i++) {
+    // alternativas só são embaralhadas quando têm texto (letras soltas precisam ficar A, B, C…)
+    altOrdem.push(comTexto[i] ? permutacao_(nAlternativas, rnd) : permutacaoIdentidade_(nAlternativas));
+  }
+  return { ordem: ordem, altOrdem: altOrdem };
+}
+
+function geradorAleatorio_(semente) {
+  // hash FNV-1a da semente → estado inicial de um gerador mulberry32
+  var h = 2166136261;
+  for (var i = 0; i < semente.length; i++) { h ^= semente.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  var a = h || 1;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    var t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function permutacao_(n, rnd) {
+  var p = permutacaoIdentidade_(n);
+  for (var i = n - 1; i > 0; i--) {          // Fisher–Yates
+    var j = Math.floor(rnd() * (i + 1));
+    var t = p[i]; p[i] = p[j]; p[j] = t;
+  }
+  return p;
+}
+
+function permutacaoIdentidade_(n) {
+  var p = [];
+  for (var i = 0; i < n; i++) p.push(i);
+  return p;
 }
 
 function enviar_(req) {
@@ -164,10 +239,10 @@ function enviar_(req) {
   var resp = String(req.respostas || '').toUpperCase().replace(/[^A-J-]/g, '');
   resp = (resp + Array(prova.questoes + 1).join('-')).slice(0, prova.questoes);
   var c = corrigir_(resp, prova.gabarito, prova.questoes);
-  aba_(ABA_RESP).appendRow([
-    new Date(), prova.id, aluno.matricula, aluno.nome, resp, c.acertos, c.nota,
+  gravarLinha_(ABA_RESP, [
+    new Date(), prova.id, aluno.matriculaOriginal, aluno.nome, resp, c.acertos, c.nota,
     Number(req.saidas) || 0, Math.round(Number(req.tempoFora) || 0)
-  ]);
+  ], 3);
   var r = { ok: true, mensagem: 'Respostas recebidas.' };
   if (prova.mostrarNota) { r.nota = c.nota; r.acertos = c.acertos; r.questoes = prova.questoes; }
   return r;
@@ -176,20 +251,32 @@ function enviar_(req) {
 function registrarEvento_(req) {
   var prova = provaPorCodigo_(req.codigo);
   if (!prova) return { ok: false };
-  aba_(ABA_EVT).appendRow([
+  gravarLinha_(ABA_EVT, [
     new Date(), prova.id, String(req.matricula || '').trim(), String(req.evento || '').slice(0, 30), String(req.detalhe || '').slice(0, 200)
-  ]);
+  ], 3);
   return { ok: true };
+}
+
+/* Acrescenta uma linha à aba, forçando a coluna indicada (1 = A) a ser texto.
+   Sem isso o Sheets converte "001" em 1 e a matrícula perde os zeros à esquerda. */
+function gravarLinha_(aba, valores, colunaTexto) {
+  var sh = aba_(aba);
+  var linha = sh.getLastRow() + 1;
+  var rg = sh.getRange(linha, 1, 1, valores.length);
+  if (colunaTexto) sh.getRange(linha, colunaTexto).setNumberFormat('@');
+  rg.setValues([valores]);
 }
 
 /* ---------------- ações do professor ---------------- */
 
 function painel_(req) {
   if (!chaveOk_(req.chave)) return { ok: false, erro: 'Chave inválida.' };
+  var cadastradas = contarQuestoes_();
   var provas = lerProvas_().map(function (p) {
     var st = situacao_(p);
     return { id: p.id, codigo: p.codigo, questoes: p.questoes, gabarito: p.gabarito, duracao: p.duracao,
-             estado: st.estado, restante_s: st.restante_s };
+             estado: st.estado, restante_s: st.restante_s, questoesCadastradas: cadastradas[p.id] || 0,
+             embaralhar: p.embaralhar, umaPorVez: p.umaPorVez };
   });
   var r = { ok: true, provas: provas, agora: new Date().toISOString() };
   var sel = req.prova || (provas.filter(function (p) { return p.estado === 'aberta'; })[0] || {}).id;
@@ -197,14 +284,14 @@ function painel_(req) {
     var alunos = lerAlunos_();
     var enviados = {};
     linhas_(ABA_RESP).forEach(function (l) {
-      if (String(l[1]) === sel && !enviados[normMat_(l[2])]) {
+      if (String(l[1]).trim() === sel && !enviados[normMat_(l[2])]) {
         enviados[normMat_(l[2])] = { matricula: normMat_(l[2]), nome: l[3], respostas: l[4], acertos: l[5], nota: l[6],
                                    saidas: l[7], tempoFora: l[8], hora: fmtHora_(l[0]) };
       }
     });
     var saidasAoVivo = {};
     linhas_(ABA_EVT).forEach(function (l) {
-      if (String(l[1]) === sel && l[3] === 'saiu') saidasAoVivo[normMat_(l[2])] = (saidasAoVivo[normMat_(l[2])] || 0) + 1;
+      if (String(l[1]).trim() === sel && l[3] === 'saiu') saidasAoVivo[normMat_(l[2])] = (saidasAoVivo[normMat_(l[2])] || 0) + 1;
     });
     r.prova = sel;
     r.alunos = alunos.map(function (a) {
@@ -258,6 +345,8 @@ function lerProvas_() {
       alternativas: Math.min(10, Math.max(2, parseInt(l[3], 10) || 5)),
       gabarito: String(l[4]).toUpperCase().replace(/[^A-J*-]/g, ''),
       duracao: Number(l[5]) || 5, mostrarNota: /^s/i.test(String(l[6])),
+      embaralhar: /^s/i.test(String(l[9] == null ? '' : l[9])),     // coluna J
+      umaPorVez: /^s/i.test(String(l[10] == null ? '' : l[10])),    // coluna K
       inicio: l[7], fim: l[8]
     };
   });
@@ -270,9 +359,39 @@ function provaPorCodigo_(codigo) {
   return lista.filter(function (p) { return situacao_(p).estado === 'aberta'; })[0] || lista[0] || null;
 }
 
+/* Enunciados e alternativas da aba Questoes para uma prova. O gabarito NÃO
+   vem daqui (continua na aba Provas e nunca é enviado ao navegador). */
+function lerQuestoes_(provaId, n, alternativas) {
+  if (!ss_().getSheetByName(ABA_QUEST)) return [];
+  var itens = [];
+  linhas_(ABA_QUEST).forEach(function (l) {
+    if (String(l[0]).trim() !== provaId) return;
+    var num = parseInt(l[1], 10);
+    if (!num || num < 1 || num > n) return;
+    var alts = [];
+    for (var a = 0; a < alternativas; a++) alts.push(texto_(l[3 + a]));
+    var enunciado = texto_(l[2]);
+    if (!enunciado && !alts.join('')) return;                     // linha vazia
+    itens.push({ n: num, enunciado: enunciado, alternativas: alts });
+  });
+  return itens;
+}
+
+function contarQuestoes_() {
+  var c = {};
+  if (!ss_().getSheetByName(ABA_QUEST)) return c;
+  linhas_(ABA_QUEST).forEach(function (l) {
+    var id = String(l[0]).trim();
+    if (id && parseInt(l[1], 10) && (texto_(l[2]) || texto_(l[3]))) c[id] = (c[id] || 0) + 1;
+  });
+  return c;
+}
+
+function texto_(v) { return v == null ? '' : String(v).trim(); }
+
 function lerAlunos_() {
   return linhas_(ABA_ALUNOS).filter(function (l) { return String(l[0]).trim(); })
-    .map(function (l) { return { matricula: normMat_(l[0]), nome: String(l[1]).trim() }; });
+    .map(function (l) { return { matricula: normMat_(l[0]), matriculaOriginal: String(l[0]).trim(), nome: String(l[1]).trim() }; });
 }
 
 function alunoPorMatricula_(m) {
@@ -281,10 +400,12 @@ function alunoPorMatricula_(m) {
 }
 
 function jaEnviou_(provaId, matricula) {
-  return linhas_(ABA_RESP).some(function (l) { return String(l[1]) === provaId && normMat_(l[2]) === matricula; });
+  return linhas_(ABA_RESP).some(function (l) { return String(l[1]).trim() === provaId && normMat_(l[2]) === matricula; });
 }
 
-function normMat_(m) { return String(m || '').replace(/\D/g, ''); }
+/* Chave de comparação de matrícula: só dígitos e sem zeros à esquerda, para que
+   "001" (aba Alunos) e 1 (número gravado pelo Sheets) sejam a mesma matrícula. */
+function normMat_(m) { return String(m == null ? '' : m).replace(/\D/g, '').replace(/^0+(?=\d)/, ''); }
 
 function linhas_(aba) {
   var sh = ss_().getSheetByName(aba);

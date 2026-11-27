@@ -116,6 +116,22 @@ input:focus, select:focus { outline: 2px solid var(--azul-claro); border-color: 
 .alternativas.texto input:checked + label { background: #e8f0fe; color: var(--texto); border-color: var(--azul); }
 .alternativas.texto input:checked + label .letra { background: var(--azul); color: #fff; border-color: var(--azul); }
 
+/* ---------- orientações antes da prova ---------- */
+.orientacoes { margin: 6px 0 18px 20px; line-height: 1.6; }
+.orientacoes li { margin-bottom: 8px; }
+.relogio.inline { font-size: 1.1rem; display: inline; }
+.ciente { display: flex; gap: 10px; align-items: flex-start; font-weight: 600; margin: 8px 0; cursor: pointer; }
+.ciente input { margin-top: 4px; width: 18px; height: 18px; }
+
+/* ---------- uma questão por vez ---------- */
+.questoes.uma-por-vez { grid-template-columns: 1fr; }
+.questoes.uma-por-vez .questao { padding: 20px; }
+.navegacao { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; }
+.nav-pos { font-weight: 700; color: var(--azul); font-variant-numeric: tabular-nums; }
+
+/* ---------- texto protegido contra seleção/cópia ---------- */
+.protegido { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
 /* ---------- painel do professor ---------- */
 .lista-provas { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .prova-item { background: #fff; border: 2px solid transparent; border-radius: 12px; padding: 14px; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,.05); }

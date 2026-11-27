@@ -46,6 +46,30 @@
         </p>
       </section>
 
+      <!-- ============ ETAPA 1b: ORIENTAÇÕES ANTES DE COMEÇAR ============ -->
+      <section id="tela-aviso" class="escondido">
+        <div class="cartao">
+          <h1>Antes de começar</h1>
+          <p class="sub">
+            <strong id="aviso-nome"></strong> · prova <span id="aviso-prova"></span> · <span id="aviso-questoes"></span> questões
+          </p>
+          <ul class="orientacoes">
+            <li><strong>Coloque o celular no silencioso</strong> (ou no modo avião, se estiver fazendo a prova pelo computador).</li>
+            <li><strong>Não saia desta página</strong> durante a prova: trocar de aba, abrir outro aplicativo, atender uma ligação ou tocar em uma notificação é <strong>registrado e informado ao professor</strong>, com a duração.</li>
+            <li>O tempo da prova é o mesmo para toda a turma e <strong>já está correndo</strong>: <span class="relogio inline" id="aviso-relogio">--:--</span></li>
+            <li>Se o tempo acabar, as respostas marcadas até ali são enviadas automaticamente.</li>
+            <li>Depois de enviar, não é possível alterar as respostas.</li>
+          </ul>
+          <label class="ciente">
+            <input type="checkbox" id="ciente" />
+            Li as orientações e estou ciente de que saídas da página são registradas.
+          </label>
+          <div class="acoes">
+            <button type="button" class="botao ok" id="botao-comecar" disabled>Começar a prova</button>
+          </div>
+        </div>
+      </section>
+
       <!-- ============ ETAPA 2: PROVA ============ -->
       <section id="tela-prova" class="escondido">
         <div class="barra-prova">
@@ -61,6 +85,12 @@
 
         <form id="form-prova" autocomplete="off">
           <div class="questoes" id="questoes"></div>
+          <!-- navegação do modo "uma questão por vez" (escondida nos outros modos) -->
+          <div class="navegacao escondido" id="navegacao">
+            <button type="button" class="botao secundario" id="botao-anterior">‹ Anterior</button>
+            <span class="nav-pos" id="nav-pos">1 de 1</span>
+            <button type="button" class="botao secundario" id="botao-proxima">Próxima ›</button>
+          </div>
           <div class="cartao acoes">
             <button type="submit" class="botao ok" id="botao-enviar">Enviar respostas</button>
             <span class="discreto">Depois de enviadas, as respostas não podem ser alteradas.</span>

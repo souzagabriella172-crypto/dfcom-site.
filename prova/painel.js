@@ -141,7 +141,9 @@
       el.innerHTML =
         '<div class="id">' + escapar(p.id) + '</div>' +
         '<div class="meta">código <strong>' + escapar(p.codigo) + '</strong> · ' + escapar(p.questoes) + ' questões · ' + escapar(p.duracao) + ' min' +
-        (p.questoesCadastradas ? ' · ' + escapar(p.questoesCadastradas) + ' com enunciado' : ' · cartão-resposta') + '</div>' +
+        (p.questoesCadastradas ? ' · ' + escapar(p.questoesCadastradas) + ' com enunciado' : ' · cartão-resposta') +
+        (p.embaralhar ? (p.questoesCadastradas ? ' · embaralhada' : ' · <span title="Embaralhar só vale com enunciados na aba Questoes">embaralhar ignorado</span>') : '') +
+        (p.umaPorVez ? ' · uma por vez' : '') + '</div>' +
         '<span class="etiqueta ' + escapar(p.estado) + '">' + rotuloEstado(p.estado) + '</span>' +
         (p.estado === 'aberta' ? ' <span class="discreto">' + fmtTempo(p.restante_s) + ' restantes</span>' : '');
       el.addEventListener('click', function () {
