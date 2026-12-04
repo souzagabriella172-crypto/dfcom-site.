@@ -1528,3 +1528,46 @@ section.cards-home {
   }
 
 }
+/* =========================================================
+   CORREÇÕES DA HOME — 04/12/2026
+   (bloco único no final; afeta apenas classes usadas no index.html)
+========================================================= */
+
+/* 1. Cards cortados entre 1100px e ~1420px (notebooks 1280/1366):
+      os cards agora podem encolher em vez de vazar para fora da tela */
+.cards-home .linha-cards .card {
+  flex: 0 1 300px;
+  min-width: 0;
+}
+
+@media (min-width: 1101px) {
+  section.cards-home {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* 2. Apresentação: altura automática (antes era 48vh fixo e o texto
+      podia ultrapassar a seção em telas baixas) */
+.apresentacao {
+  height: auto !important;
+}
+
+/* 3. Subtítulos "O que fazemos" / "Como fazemos" */
+.apresentacao .texto h3 {
+  color: #003366;
+  font-size: 1.15rem;
+  margin: 22px 0 6px;
+}
+
+/* 4. Espaço entre o texto e o botão "Saiba mais" */
+.apresentacao .texto .botao {
+  margin-top: 25px;
+}
+
+/* 5. Celular: remove a faixa vazia entre o menu e a logo
+      (o body já recebe padding-top no celular) */
+@media (max-width: 768px) {
+  .banner {
+    margin-top: 0 !important;
+  }
+}
